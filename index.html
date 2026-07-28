@@ -184,6 +184,12 @@
         <button class="tool-btn active" data-tool="select" title="Вибір (V)">
             <svg viewBox="0 0 24 24"><path d="M4 3l16 9-7 2-3 7z"/></svg>
         </button>
+        <button class="tool-btn" data-tool="hand" title="Рука (H)">
+            <svg viewBox="0 0 24 24">
+                <path d="M18 11V6a2 2 0 00-2-2 2 2 0 00-2 2M14 10V4a2 2 0 00-2-2 2 2 0 00-2 2v6M10 9.5V6a2 2 0 00-2-2 2 2 0 00-2 2v8"/>
+                <path d="M18 11a2 2 0 014 0v3a8 8 0 01-8 8h-2c-2.5 0-4.5-1-6.5-3l-3-3a2 2 0 013-3l1 1"/>
+            </svg>
+        </button>
         <button class="tool-btn" data-tool="pencil" title="Олівець (P)">
             <svg viewBox="0 0 24 24"><path d="M12 20h9M16.5 3.5a2.1 2.1 0 013 3L7 19l-4 1 1-4z"/></svg>
         </button>
@@ -253,7 +259,8 @@
     const NODE_H = 44;
     const NODE_MIN_W = 100;
     const NODE_PAD_X = 24;
-    const ADD_BTN_R = 11;
+    const ADD_BTN_R = 8;
+    const ADD_BTN_GAP = 14;
     const BRANCH_DIST = 220;
     const WORLD_W = 3200;
     const WORLD_H = 2400;
@@ -286,6 +293,7 @@
         panStartY: 0,
         panStartPanX: 0,
         panStartPanY: 0,
+        panEmpty: false,
         spaceDown: false,
         editingNodeId: null
     };
@@ -303,13 +311,7 @@
     window.addEventListener('resize', resizeCanvas);
 
     function createNode(x, y, text, color, parentId) {
-        return {
-            id: genId(),
-            x: x, y: y,
-            text: text || '',
-            color: color || '#4a90e2',
-            parentId: parentId || null
-        };
+        return { id: genId(), x, y, text: text || '', color: color || '#4a90e2', parentId: parentId || null };
     }
 
     function getChildren(nodeId) { return state.nodes.filter(n => n.parentId === nodeId); }
@@ -335,23 +337,53 @@
 
     function getNodeRect(node) {
         const w = measureNodeWidth(node.text);
-        return { x: node.x - w / 2, y: node.y - NODE_H / 2, w: w, h: NODE_H };
+        return { x: node.x - w / 2, y: node.y - NODE_H / 2, w, h: NODE_H };
+    }
+
+    // Визначаємо основний напрямок блоку відносно батька
+    function getNodeDirection(node) {
+        if (node.id === state.rootId) return null;
+        const parent = getNode(node.parentId);
+        if (!parent) return 'right';
+        const dx = node.x - parent.x;
+        const dy = node.y - parent.y;
+        if (Math.abs(dx) > Math.abs(dy)) return dx > 0 ? 'right' : 'left';
+        return dy > 0 ? 'bottom' : 'top';
     }
 
     function getAddButtonPositions(node) {
         const rect = getNodeRect(node);
         const isRoot = node.id === state.rootId;
         const positions = [];
-        const offset = ADD_BTN_R + 6;
+        const offset = ADD_BTN_R + 4;
 
         if (isRoot) {
             positions.push({ x: rect.x + rect.w / 2, y: rect.y - offset, dir: 'top' });
             positions.push({ x: rect.x + rect.w + offset, y: rect.y + rect.h / 2, dir: 'right' });
             positions.push({ x: rect.x + rect.w / 2, y: rect.y + rect.h + offset, dir: 'bottom' });
             positions.push({ x: rect.x - offset, y: rect.y + rect.h / 2, dir: 'left' });
+            return positions;
+        }
+
+        const dir = getNodeDirection(node);
+        const gap = ADD_BTN_GAP;
+
+        if (dir === 'right') {
+            const bx = rect.x + rect.w + offset;
+            positions.push({ x: bx, y: rect.y + rect.h / 2 - gap / 2, dir: 'right-up' });
+            positions.push({ x: bx, y: rect.y + rect.h / 2 + gap / 2, dir: 'right-down' });
+        } else if (dir === 'left') {
+            const bx = rect.x - offset;
+            positions.push({ x: bx, y: rect.y + rect.h / 2 - gap / 2, dir: 'left-up' });
+            positions.push({ x: bx, y: rect.y + rect.h / 2 + gap / 2, dir: 'left-down' });
+        } else if (dir === 'bottom') {
+            const by = rect.y + rect.h + offset;
+            positions.push({ x: rect.x + rect.w / 2 - gap / 2, y: by, dir: 'bottom-left' });
+            positions.push({ x: rect.x + rect.w / 2 + gap / 2, y: by, dir: 'bottom-right' });
         } else {
-            positions.push({ x: rect.x + rect.w + offset, y: rect.y + rect.h / 2, dir: 'right' });
-            positions.push({ x: rect.x - offset, y: rect.y + rect.h / 2, dir: 'left' });
+            const by = rect.y - offset;
+            positions.push({ x: rect.x + rect.w / 2 - gap / 2, y: by, dir: 'top-left' });
+            positions.push({ x: rect.x + rect.w / 2 + gap / 2, y: by, dir: 'top-right' });
         }
         return positions;
     }
@@ -359,9 +391,7 @@
     function hitTestNode(wx, wy) {
         for (let i = state.nodes.length - 1; i >= 0; i--) {
             const r = getNodeRect(state.nodes[i]);
-            if (wx >= r.x && wx <= r.x + r.w && wy >= r.y && wy <= r.y + r.h) {
-                return state.nodes[i];
-            }
+            if (wx >= r.x && wx <= r.x + r.w && wy >= r.y && wy <= r.y + r.h) return state.nodes[i];
         }
         return null;
     }
@@ -384,23 +414,15 @@
     function updateZoomLabel() { zoomLabel.textContent = Math.round(state.zoom * 100) + '%'; }
 
     function screenToWorld(sx, sy) {
-        return {
-            x: (sx - state.panX) / state.zoom,
-            y: (sy - state.panY) / state.zoom
-        };
+        return { x: (sx - state.panX) / state.zoom, y: (sy - state.panY) / state.zoom };
     }
     function worldToScreen(wx, wy) {
-        return {
-            x: wx * state.zoom + state.panX,
-            y: wy * state.zoom + state.panY
-        };
+        return { x: wx * state.zoom + state.panX, y: wy * state.zoom + state.panY };
     }
 
     function getCanvasCoords(e) {
         const rect = canvas.getBoundingClientRect();
-        const sx = e.clientX - rect.left;
-        const sy = e.clientY - rect.top;
-        return screenToWorld(sx, sy);
+        return screenToWorld(e.clientX - rect.left, e.clientY - rect.top);
     }
 
     function saveState() {
@@ -439,13 +461,20 @@
     }
 
     function computeChildPosition(parent, dir) {
-        const parentRect = getNodeRect(parent);
-        const childW = NODE_MIN_W;
+        const diagonalOffset = 60;
         switch (dir) {
-            case 'top':    return { x: parent.x, y: parent.y - BRANCH_DIST };
-            case 'bottom': return { x: parent.x, y: parent.y + BRANCH_DIST };
-            case 'left':   return { x: parent.x - BRANCH_DIST - childW/2 - NODE_MIN_W/2, y: parent.y };
-            case 'right':  return { x: parent.x + BRANCH_DIST + childW/2 + NODE_MIN_W/2, y: parent.y };
+            case 'top':        return { x: parent.x, y: parent.y - BRANCH_DIST };
+            case 'bottom':     return { x: parent.x, y: parent.y + BRANCH_DIST };
+            case 'left':       return { x: parent.x - BRANCH_DIST, y: parent.y };
+            case 'right':      return { x: parent.x + BRANCH_DIST, y: parent.y };
+            case 'right-up':   return { x: parent.x + BRANCH_DIST, y: parent.y - diagonalOffset };
+            case 'right-down': return { x: parent.x + BRANCH_DIST, y: parent.y + diagonalOffset };
+            case 'left-up':    return { x: parent.x - BRANCH_DIST, y: parent.y - diagonalOffset };
+            case 'left-down':  return { x: parent.x - BRANCH_DIST, y: parent.y + diagonalOffset };
+            case 'top-left':   return { x: parent.x - diagonalOffset, y: parent.y - BRANCH_DIST };
+            case 'top-right':  return { x: parent.x + diagonalOffset, y: parent.y - BRANCH_DIST };
+            case 'bottom-left':return { x: parent.x - diagonalOffset, y: parent.y + BRANCH_DIST };
+            case 'bottom-right':return{ x: parent.x + diagonalOffset, y: parent.y + BRANCH_DIST };
         }
         return { x: parent.x + BRANCH_DIST, y: parent.y };
     }
@@ -534,6 +563,28 @@
         }
     });
 
+    // --- PAN HELPERS ---
+    function startPan(e) {
+        state.isPanning = true;
+        state.panStartX = e.clientX;
+        state.panStartY = e.clientY;
+        state.panStartPanX = state.panX;
+        state.panStartPanY = state.panY;
+        container.classList.add('panning-active');
+    }
+
+    function updatePan(e) {
+        state.panX = state.panStartPanX + (e.clientX - state.panStartX);
+        state.panY = state.panStartPanY + (e.clientY - state.panStartY);
+        redraw();
+    }
+
+    function endPan() {
+        state.isPanning = false;
+        state.panEmpty = false;
+        container.classList.remove('panning-active');
+    }
+
     // --- MOUSE ---
     function onMouseDown(e) {
         if (state.editingNodeId !== null) {
@@ -546,18 +597,21 @@
             }
         }
 
+        // Середня кнопка або пробіл — завжди панорама
         if (e.button === 1 || (e.button === 0 && state.spaceDown)) {
             e.preventDefault();
-            state.isPanning = true;
-            state.panStartX = e.clientX;
-            state.panStartY = e.clientY;
-            state.panStartPanX = state.panX;
-            state.panStartPanY = state.panY;
-            container.classList.add('panning-active');
+            startPan(e);
             return;
         }
 
         if (e.button !== 0) return;
+
+        // Hand tool — ліва кнопка панорамує
+        if (state.tool === 'hand') {
+            startPan(e);
+            return;
+        }
+
         const p = getCanvasCoords(e);
 
         if (state.tool === 'pencil') {
@@ -590,7 +644,10 @@
                 }
                 redraw();
             } else {
+                // Клік по порожньому місцю в режимі select — панорама
                 state.selectedId = null;
+                state.panEmpty = true;
+                startPan(e);
                 redraw();
             }
         }
@@ -598,9 +655,7 @@
 
     function onMouseMove(e) {
         if (state.isPanning) {
-            state.panX = state.panStartPanX + (e.clientX - state.panStartX);
-            state.panY = state.panStartPanY + (e.clientY - state.panStartY);
-            redraw();
+            updatePan(e);
             return;
         }
 
@@ -642,8 +697,7 @@
 
     function onMouseUp(e) {
         if (state.isPanning) {
-            state.isPanning = false;
-            container.classList.remove('panning-active');
+            endPan();
             return;
         }
         if (state.tool === 'pencil' && state.isDrawing && state.currentPath) {
@@ -714,10 +768,8 @@
         let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
         for (const n of state.nodes) {
             const r = getNodeRect(n);
-            minX = Math.min(minX, r.x);
-            minY = Math.min(minY, r.y);
-            maxX = Math.max(maxX, r.x + r.w);
-            maxY = Math.max(maxY, r.y + r.h);
+            minX = Math.min(minX, r.x); minY = Math.min(minY, r.y);
+            maxX = Math.max(maxX, r.x + r.w); maxY = Math.max(maxY, r.y + r.h);
         }
         const pad = 80;
         const w = maxX - minX + pad * 2;
@@ -772,23 +824,18 @@
 
         ctx.setTransform(state.zoom, 0, 0, state.zoom, state.panX, state.panY);
 
-        // World bounds (light grid)
         ctx.strokeStyle = '#252525';
         ctx.lineWidth = 1 / state.zoom;
         ctx.strokeRect(0, 0, WORLD_W, WORLD_H);
 
-        // Connections
         for (const node of state.nodes) {
             if (node.parentId) {
                 const parent = getNode(node.parentId);
                 if (parent) drawConnection(parent, node);
             }
         }
-        // Strokes
         for (const stroke of state.strokes) drawStroke(stroke);
-        // Nodes
         for (const node of state.nodes) drawNode(node);
-        // Add buttons
         for (const node of state.nodes) drawAddButtons(node);
     }
 
@@ -804,24 +851,17 @@
         const dy = child.y - parent.y;
         let x1, y1, x2, y2;
         if (Math.abs(dx) > Math.abs(dy)) {
-            x1 = parent.x + (dx > 0 ? pr.w / 2 : -pr.w / 2);
-            y1 = parent.y;
-            x2 = child.x + (dx > 0 ? -cr.w / 2 : cr.w / 2);
-            y2 = child.y;
+            x1 = parent.x + (dx > 0 ? pr.w / 2 : -pr.w / 2); y1 = parent.y;
+            x2 = child.x + (dx > 0 ? -cr.w / 2 : cr.w / 2); y2 = child.y;
         } else {
-            x1 = parent.x;
-            y1 = parent.y + (dy > 0 ? pr.h / 2 : -pr.h / 2);
-            x2 = child.x;
-            y2 = child.y + (dy > 0 ? -cr.h / 2 : cr.h / 2);
+            x1 = parent.x; y1 = parent.y + (dy > 0 ? pr.h / 2 : -pr.h / 2);
+            x2 = child.x; y2 = child.y + (dy > 0 ? -cr.h / 2 : cr.h / 2);
         }
         const cpx = (x1 + x2) / 2;
         const cpy = (y1 + y2) / 2;
         ctx.moveTo(x1, y1);
-        if (Math.abs(dx) > Math.abs(dy)) {
-            ctx.bezierCurveTo(cpx, y1, cpx, y2, x2, y2);
-        } else {
-            ctx.bezierCurveTo(x1, cpy, x2, cpy, x2, y2);
-        }
+        if (Math.abs(dx) > Math.abs(dy)) ctx.bezierCurveTo(cpx, y1, cpx, y2, x2, y2);
+        else ctx.bezierCurveTo(x1, cpy, x2, cpy, x2, y2);
         ctx.stroke();
     }
 
@@ -888,12 +928,12 @@
             ctx.arc(p.x, p.y, r, 0, Math.PI * 2);
             ctx.fill();
             ctx.strokeStyle = '#ffffff';
-            ctx.lineWidth = 2;
+            ctx.lineWidth = 1.5;
             ctx.beginPath();
-            ctx.moveTo(p.x - 5, p.y);
-            ctx.lineTo(p.x + 5, p.y);
-            ctx.moveTo(p.x, p.y - 5);
-            ctx.lineTo(p.x, p.y + 5);
+            ctx.moveTo(p.x - 4, p.y);
+            ctx.lineTo(p.x + 4, p.y);
+            ctx.moveTo(p.x, p.y - 4);
+            ctx.lineTo(p.x, p.y + 4);
             ctx.stroke();
         }
     }
@@ -937,7 +977,6 @@
                 state.selectedId = null;
                 state.history = [];
                 state.historyIndex = -1;
-                saveState();
                 hideEditor();
                 redraw();
                 setStatus('Проєкт завантажено');
@@ -973,12 +1012,6 @@
             octx.fillStyle = '#2d2d2d';
             octx.fillRect(0, 0, w, h);
             octx.translate(-minX + pad, -minY + pad);
-            const savedCtx = ctx;
-            const savedZoom = state.zoom;
-            const savedPanX = state.panX;
-            const savedPanY = state.panY;
-            // Temporarily swap ctx for drawing functions
-            // Simpler: redraw manually on offscreen
             for (const node of state.nodes) {
                 if (node.parentId) {
                     const parent = getNode(node.parentId);
@@ -1078,8 +1111,9 @@
         });
         container.classList.toggle('pencil-mode', tool === 'pencil');
         container.classList.toggle('eraser-mode', tool === 'eraser');
+        container.classList.toggle('panning', tool === 'hand');
         state.hoveredAddBtn = null;
-        const names = { select: 'Вибір', pencil: 'Олівець', eraser: 'Гумка' };
+        const names = { select: 'Вибір', hand: 'Рука', pencil: 'Олівець', eraser: 'Гумка' };
         setStatus('Інструмент: ' + names[tool]);
     }
 
@@ -1179,6 +1213,7 @@
             }
             switch (e.key.toLowerCase()) {
                 case 'v': setTool('select'); break;
+                case 'h': setTool('hand'); break;
                 case 'p': setTool('pencil'); break;
                 case 'e': setTool('eraser'); break;
                 case 'delete':
@@ -1205,7 +1240,7 @@
         setupEvents();
         saveState();
         fitView();
-        setStatus('Клік по + додає гілку. Подвійний клік — текст. Коліщатко — зум. Пробіл+drag — панорама');
+        setStatus('ЛКМ по порожньому — панорама. H — рука. Подвійний клік — текст. Коліщатко — зум');
     }
 
     init();
